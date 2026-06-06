@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Gesture Controlled Particle System</title>
+  <style>
+    body { margin: 0; overflow: hidden; }
+    canvas { display: block; }
+    video { display: none; }
+  </style>
+</head>
+<body>
+  <video id="video" autoplay playsinline></video>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.152.2/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+
+  <script>
+    // --- THREE.JS SETUP ---
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(75, window.innerWidth/window.innerHeight, 0.1, 1000);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    document.body.appendChild(renderer.domElement);
+
+    camera.position.z = 5;
+
+    // Particle system
+    const particleCount = 500;
+    const geometry = new THREE.BufferGeometry();
+    const positions = new Float32Array(particleCount * 3);
+
+    for (let i = 0; i < particleCount; i++) {
+      positions[i*3] = (Math.random() - 0.5) * 10;
+      positions[i*3+1] = (Math.random() - 0.5) * 10;
+      positions[i*3+2] = (Math.random() - 0.5) * 10;
+    }
+
+    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const material = new THREE.PointsMaterial({ color: 0xffffff, size: 0.05 });
+    const particles = new THREE.Points(geometry, material);
+    scene.add(particles);
+
+    // --- MEDIAPIPE HANDS SETUP ---
+    const videoElement = document.getElementById('video');
+    const hands = new Hands({
+      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+    });
+
+    hands.setOptions({
+      maxNumHands: 1,
+      modelComplexity: 1,
+      minDetectionConfidence: 0.7,
+      minTrackingConfidence: 0.7
+    });
+
+    hands.onResults(onResults);
+
+    const cameraFeed = new Camera(videoElement, {
+      onFrame: async () => { await hands.send({ image: videoElement }); },
+      width: 640,
+      height: 480
+    });
+    cameraFeed.start();
+
+    // --- GESTURE MAPPING ---
+    let expand = false;
+    let colorChange = false;
+
+    function onResults(results) {
+      if (!results.multiHandLandmarks || results.multiHandLandmarks.length === 0) return;
+
+      const landmarks = results.multiHandLandmarks[0];
+
+      // Example gestures:
+      const thumbTip = landmarks[4];
+      const indexTip = landmarks[8];
+
+      const distance = Math.hypot(
+        thumbTip.x - indexTip.x,
+        thumbTip.y - indexTip.y
+      );
+
+      // Pinch gesture → toggle expansion
+      expand = distance < 0.05;
+
+      // Open hand (spread fingers) → toggle color change
+      const spread = landmarks[5].x - landmarks[17].x;
+      colorChange = spread > 0.3;
+    }
+
+    // --- ANIMATION LOOP ---
+    function animate() {
+      requestAnimationFrame(animate);
+
+      const positions = particles.geometry.attributes.position.array;
+      for (let i = 0; i < particleCount; i++) {
+        if (expand) {
+          positions[i*3] *= 1.01;
+          positions[i*3+1] *= 1.01;
+          positions[i*3+2] *= 1.01;
+        } else {
+          positions[i*3] *= 0.99;
+          positions[i*3+1] *= 0.99;
+          positions[i*3+2] *= 0.99;
+        }
+      }
+      particles.geometry.attributes.position.needsUpdate = true;
+
+      if (colorChange) {
+        material.color.setHSL(Math.random(), 1.0, 0.5);
+      }
+
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+</html>
